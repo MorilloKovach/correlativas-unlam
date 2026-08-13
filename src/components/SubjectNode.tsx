@@ -23,10 +23,10 @@ export function SubjectNode({ data }: SubjectNodeProps) {
   const baseClasses = "relative w-[240px] rounded-xl p-4 cursor-pointer transition-all duration-300 transform hover:scale-[1.02] flex flex-col gap-3 font-sans border-2 border-transparent";
   
   const statusClasses = {
-    'approved': 'bg-emerald-900/40 border-emerald-500/50 shadow-[0_0_15px_rgba(16,185,129,0.2)] text-emerald-50 hover:shadow-[0_0_20px_rgba(16,185,129,0.4)]',
-    'cursada': 'bg-gradient-to-br from-emerald-900/40 to-amber-900/40 border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.2)] text-amber-50 hover:shadow-[0_0_20px_rgba(245,158,11,0.4)]',
-    'available': 'glass-available text-blue-50 hover:shadow-[0_0_20px_rgba(59,130,246,0.5)]',
-    'planned': 'bg-amber-500/20 backdrop-blur-md border border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.3)] text-amber-50 hover:shadow-[0_0_20px_rgba(245,158,11,0.5)]',
+    'approved': 'bg-emerald-900/40 border-emerald-500/50 shadow-lg shadow-emerald-500/20 text-emerald-50 hover:shadow-xl hover:shadow-emerald-500/40',
+    'cursada': 'bg-gradient-to-br from-emerald-900/40 to-amber-900/40 border-amber-500/50 shadow-lg shadow-amber-500/20 text-amber-50 hover:shadow-xl hover:shadow-amber-500/40',
+    'available': 'glass-available text-blue-50', // glass-available handles its own shadow
+    'planned': 'bg-amber-500/20 backdrop-blur-md border border-amber-500/50 shadow-lg shadow-amber-500/30 text-amber-50 hover:shadow-xl hover:shadow-amber-500/50',
     'locked': 'glass-locked text-slate-300 grayscale-[50%]',
     'recursada': 'bg-red-900/20 border-red-500/30 text-red-100 hover:border-red-500/50'
   };
@@ -36,9 +36,9 @@ export function SubjectNode({ data }: SubjectNodeProps) {
 
   let syncClasses = "";
   if (syncStatus === 'match') {
-    syncClasses = "ring-4 ring-amber-400 ring-offset-2 ring-offset-slate-950 shadow-[0_0_30px_rgba(251,191,36,0.6)] animate-pulse-glow z-10";
+    syncClasses = "ring-4 ring-amber-400 ring-offset-2 ring-offset-slate-950 shadow-xl shadow-amber-400/60 animate-pulse-glow z-10";
   } else if (syncStatus === 'friend_planned') {
-    syncClasses = "ring-2 ring-amber-500/50 border-amber-500/50 border-dashed shadow-[0_0_15px_rgba(245,158,11,0.2)]";
+    syncClasses = "ring-2 ring-amber-500/50 border-amber-500/50 border-dashed shadow-lg shadow-amber-500/20";
   }
 
   return (
