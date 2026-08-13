@@ -11,7 +11,9 @@ import {
   type Edge,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { LayoutList, CheckSquare, Gauge, ChevronUp, ChevronDown, GraduationCap, Award } from 'lucide-react';
+import { LayoutList, CheckSquare, Gauge, ChevronUp, ChevronDown, GraduationCap, Award, Download } from 'lucide-react';
+import { toPng } from 'html-to-image';
+import download from 'downloadjs';
 
 import { SubjectNode } from './SubjectNode';
 import { GradeModal } from './GradeModal';
@@ -340,6 +342,21 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
 
   const carrera = getCarreraById(careerId);
 
+  const handleDownloadImage = useCallback(() => {
+    const element = document.querySelector('.react-flow') as HTMLElement;
+    if (element) {
+      toPng(element, {
+        backgroundColor: '#020617', // slate-950
+      })
+      .then((dataUrl) => {
+        download(dataUrl, `correlativas-${careerId}.png`);
+      })
+      .catch((err) => {
+        console.error('Error descargando imagen:', err);
+      });
+    }
+  }, [careerId]);
+
   return (
     <div className="w-full h-full flex flex-col bg-slate-950">
       <header className="absolute bottom-2 left-2 right-2 sm:bottom-auto sm:right-auto sm:top-4 sm:left-4 z-20 glass rounded-2xl p-3 sm:p-4 flex flex-col gap-3 sm:gap-4 sm:min-w-[320px] sm:max-w-[350px] max-h-[80dvh] sm:max-h-[calc(100dvh-2rem)] shadow-2xl border border-slate-700/50 transition-all duration-300">
@@ -347,12 +364,21 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
           <h1 className="text-xl font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent truncate pr-2">
             {carrera?.name || 'Cargando...'}
           </h1>
-          <button 
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="sm:hidden p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors"
-          >
-            {isSidebarOpen ? <ChevronDown size={20} /> : <ChevronUp size={20} />}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleDownloadImage}
+              title="Descargar grafo como imagen"
+              className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors hidden sm:block"
+            >
+              <Download size={18} />
+            </button>
+            <button 
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              className="sm:hidden p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors"
+            >
+              {isSidebarOpen ? <ChevronDown size={20} /> : <ChevronUp size={20} />}
+            </button>
+          </div>
         </div>
         
         <div className={cn(

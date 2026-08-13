@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { FlowGraph } from './components/FlowGraph';
 import { useAuth } from './contexts/AuthContext';
 import { FriendsPanel } from './components/FriendsPanel';
 import { CareerSelector } from './components/CareerSelector';
-import { LogOut, Loader2, Users, ArrowLeft, BookOpen, GraduationCap } from 'lucide-react';
+import { LogOut, Loader2, Users, ArrowLeft, BookOpen, GraduationCap, Sun, Moon } from 'lucide-react';
 import { getCarreraById } from './data/carreras';
 
 function App() {
@@ -12,6 +12,23 @@ function App() {
   const [viewingFriend, setViewingFriend] = useState<{uid: string, name: string} | null>(null);
   const [syncingFriend, setSyncingFriend] = useState<{uid: string, name: string} | null>(null);
   const [isChangingCareer, setIsChangingCareer] = useState(false);
+  
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    return (localStorage.getItem('correlativas-theme') as 'dark' | 'light') || 'dark';
+  });
+
+  useEffect(() => {
+    if (theme === 'light') {
+      document.documentElement.classList.add('light');
+    } else {
+      document.documentElement.classList.remove('light');
+    }
+    localStorage.setItem('correlativas-theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme(prev => prev === 'dark' ? 'light' : 'dark');
+  };
   
   // Guest mode state
   const [guestCareerId, setGuestCareerId] = useState<string | null>(null);
@@ -110,6 +127,14 @@ function App() {
         ) : user ? (
           <>
             <div className="flex items-center gap-3 bg-slate-900/80 backdrop-blur-xl border border-slate-700 shadow-xl rounded-full p-1.5 pr-4">
+              <button 
+                onClick={toggleTheme}
+                className="p-1.5 ml-1 rounded-full hover:bg-slate-700 transition-colors text-slate-400 hover:text-amber-400"
+                title="Cambiar tema"
+              >
+                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+              <div className="w-px h-6 bg-slate-700"></div>
               <img 
                 src={user.photoURL || `https://ui-avatars.com/api/?name=${user.displayName}&background=random`} 
                 alt="Avatar" 
@@ -151,8 +176,16 @@ function App() {
           </>
         ) : (
           <div className="flex items-center gap-3 bg-slate-900/80 backdrop-blur-xl border border-slate-700 shadow-xl rounded-full p-1.5 pr-4">
+             <button 
+               onClick={toggleTheme}
+               className="p-1.5 ml-1 rounded-full hover:bg-slate-700 transition-colors text-slate-400 hover:text-amber-400"
+               title="Cambiar tema"
+             >
+               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+             </button>
+             <div className="w-px h-6 bg-slate-700"></div>
              <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center border border-slate-600">
-                <Users size={14} className="text-slate-400" />
+                <Users size={16} className="text-slate-400" />
              </div>
              <div className="flex flex-col">
                 <span className="text-xs font-semibold text-slate-200">Invitado</span>
