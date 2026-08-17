@@ -299,12 +299,12 @@ export function useCorrelativas(viewingFriendId?: string | null, guestCareerId?:
     });
   }, [viewingFriendId, planEstudios]);
 
-  const importApprovedSubjects = useCallback((subjectIds: string[]) => {
+  const importApprovedSubjects = useCallback((subjects: {id: string, finalGrade?: number}[]) => {
     if (viewingFriendId) return;
     setSubjectProgress(prev => {
       const next = { ...prev };
-      for (const id of subjectIds) {
-        next[id] = { status: 'approved', attempts: 0 };
+      for (const { id, finalGrade } of subjects) {
+        next[id] = { status: 'approved', attempts: 0, finalGrade };
       }
       return next;
     });

@@ -1,16 +1,17 @@
 import { useState, useRef } from 'react';
 import { Upload, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { parseAcademicRecord } from '../lib/pdfParser';
+import type { ImportedSubject } from '../lib/pdfParser';
 
 interface PdfUploaderProps {
   planEstudios: any[];
-  onImport: (subjectIds: string[]) => void;
+  onImport: (subjects: ImportedSubject[]) => void;
 }
 
 export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<string[] | null>(null);
+  const [result, setResult] = useState<ImportedSubject[] | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -85,9 +86,17 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
                     Encontramos <strong className="text-emerald-400 text-lg">{result.length}</strong> materias aprobadas en tu historial académico.
                   </p>
                   <div className="text-xs text-slate-400 mt-2 bg-slate-800/50 p-3 rounded-lg border border-slate-700 w-full max-h-48 overflow-y-auto">
-                    {result.map(id => {
-                      const mat = planEstudios.find(m => m.id === id);
-                      return mat ? <div key={id} className="truncate">{mat.label}</div> : null;
+                    {result.map(subj => {
+                      const mat = planEstudios.find(m => m.id === subj.id);
+                      if (!mat) return null;
+                      return (
+                        <div key={subj.id} className="truncate flex justify-between">
+                          <span>{mat.label}</span>
+                          {subj.finalGrade && (
+                            <span className="text-emerald-400 font-bold ml-2">{subj.finalGrade}</span>
+                          )}
+                        </div>
+                      );
                     })}
                   </div>
                 </>

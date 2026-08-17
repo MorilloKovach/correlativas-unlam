@@ -12,7 +12,12 @@ function normalizeText(str: string): string {
     .trim();
 }
 
-export async function parseAcademicRecord(file: File, planEstudios: any[]): Promise<string[]> {
+export interface ImportedSubject {
+  id: string;
+  finalGrade?: number;
+}
+
+export async function parseAcademicRecord(file: File, planEstudios: any[]): Promise<ImportedSubject[]> {
   const arrayBuffer = await file.arrayBuffer();
   
   // getDocument de pdfjs-dist
@@ -55,7 +60,7 @@ export async function parseAcademicRecord(file: File, planEstudios: any[]): Prom
     }
   }
 
-  const approvedSubjectIds: string[] = [];
+  const approvedSubjects: ImportedSubject[] = [];
   
   // Ordenar el plan por longitud descendente para que "PROGRAMACION INICIAL" matchee antes que "PROGRAMACION"
   const sortedPlan = [...planEstudios].sort((a, b) => b.label.length - a.label.length);
@@ -63,20 +68,27 @@ export async function parseAcademicRecord(file: File, planEstudios: any[]): Prom
   for (const line of extractedLines) {
     const normalizedLine = normalizeText(line);
     
-    // Si la línea contiene explícitamente palabras de fracaso, la ignoramos.
-    // El historial académico de UNLaM por defecto solo trae aprobadas, 
-    // pero por las dudas filtramos aplazos o ausentes.
-    const isFailed = /(reprobado|aplazado|ausente|\b[123]\b)/.test(normalizedLine);
+    // Filtramos aplazos o ausentes explícitos, ya no usamos \b[123]\b porque el número de línea (1, 2, 3) daba falsos positivos.
+    const isFailed = /(reprobado|aplazado|ausente)/.test(normalizedLine);
     
     if (!isFailed) {
       for (const materia of sortedPlan) {
-        if (!approvedSubjectIds.includes(materia.id)) {
+        if (!approvedSubjects.some(s => s.id === materia.id)) {
           const normalizedLabel = normalizeText(materia.label);
           
           if (normalizedLine.includes(normalizedLabel)) {
-            // También verificamos si el ID (código de materia, si aplica) está,
-            // pero el nombre es suficiente.
-            approvedSubjectIds.push(materia.id);
+            // Intentar extraer la nota (usualmente el último número entre 1 y 10)
+            const parts = normalizedLine.split(/\s+/);
+            let finalGrade: number | undefined = undefined;
+            for (let i = parts.length - 1; i >= 0; i--) {
+              const num = parseInt(parts[i], 10);
+              if (!isNaN(num) && num >= 1 && num <= 10 && parts[i] === num.toString()) {
+                finalGrade = num;
+                break;
+              }
+            }
+
+            approvedSubjects.push({ id: materia.id, finalGrade });
             break; // Pasamos a la siguiente línea del PDF
           }
         }
@@ -84,5 +96,5 @@ export async function parseAcademicRecord(file: File, planEstudios: any[]): Prom
     }
   }
 
-  return approvedSubjectIds;
+  return approvedSubjects;
 }
