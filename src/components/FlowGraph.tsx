@@ -17,6 +17,7 @@ import download from 'downloadjs';
 
 import { SubjectNode } from './SubjectNode';
 import { GradeModal } from './GradeModal';
+import { PdfUploader } from './PdfUploader';
 import { useCorrelativas } from '../hooks/useCorrelativas';
 import { getCarreraById } from '../data/carreras';
 import { cn } from '../lib/utils';
@@ -54,7 +55,8 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
     syncFriendPlannedIds,
     plannedIds,
     canApprove,
-    getIntermediateTitleProgress
+    getIntermediateTitleProgress,
+    importApprovedSubjects
   } = useCorrelativas(viewingFriendId, guestCareerId, syncingFriendId);
   
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -408,6 +410,12 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
         
         {mode === 'approve' && (
           <div className="flex flex-col gap-3 mt-1">
+            <div className="flex items-center justify-between mb-1">
+              <PdfUploader 
+                planEstudios={planEstudios} 
+                onImport={importApprovedSubjects} 
+              />
+            </div>
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs text-slate-300 font-medium">
                 <span>Progreso de la carrera</span>

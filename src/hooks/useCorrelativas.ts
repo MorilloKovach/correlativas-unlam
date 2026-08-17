@@ -299,6 +299,17 @@ export function useCorrelativas(viewingFriendId?: string | null, guestCareerId?:
     });
   }, [viewingFriendId, planEstudios]);
 
+  const importApprovedSubjects = useCallback((subjectIds: string[]) => {
+    if (viewingFriendId) return;
+    setSubjectProgress(prev => {
+      const next = { ...prev };
+      for (const id of subjectIds) {
+        next[id] = { status: 'approved', attempts: 0 };
+      }
+      return next;
+    });
+  }, [viewingFriendId]);
+
   const updateSubjectRecord = useCallback((id: string, updates: Partial<SubjectState>) => {
     if (viewingFriendId) return;
     setSubjectProgress(prev => {
@@ -468,6 +479,7 @@ export function useCorrelativas(viewingFriendId?: string | null, guestCareerId?:
     careerId: targetCareerId,
     syncFriendPlannedIds,
     canApprove,
-    getIntermediateTitleProgress
+    getIntermediateTitleProgress,
+    importApprovedSubjects
   };
 }
