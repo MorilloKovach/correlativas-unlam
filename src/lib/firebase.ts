@@ -1,7 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { getAnalytics } from "firebase/analytics";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -18,7 +17,23 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const googleProvider = new GoogleAuthProvider();
 
-// Solo iniciamos Analytics si estamos en un navegador (para evitar errores en SSR si a futuro lo usas)
-if (typeof window !== 'undefined') {
-  getAnalytics(app);
+// Cargar Analytics de forma diferida y solo si el navegador lo soporta
+if (typeof window !== 'undefined' && firebaseConfig.measurementId) {
+  const initAnalytics = () => {
+    import('firebase/analytics')
+      .then(async ({ getAnalytics, isSupported }) => {
+        if (await isSupported()) {
+          getAnalytics(app);
+        }
+      })
+      .catch(() => {
+        // Ignorar errores de analytics (ej. bloqueadores de anuncios)
+      });
+  };
+
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(initAnalytics);
+  } else {
+    setTimeout(initAnalytics, 2000);
+  }
 }

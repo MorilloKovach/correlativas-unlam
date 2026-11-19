@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useFriends } from '../hooks/useFriends';
 import { Users, UserPlus, Search, Check, X, Eye, Loader2, X as CloseIcon, RefreshCw } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -21,6 +21,14 @@ export function FriendsPanel({ onClose, onViewFriend, onSyncFriend }: FriendsPan
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [requestsSentTo, setRequestsSentTo] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +62,13 @@ export function FriendsPanel({ onClose, onViewFriend, onSyncFriend }: FriendsPan
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Panel de amigos"
+    >
       <div 
         className="w-[95%] max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[85vh] max-h-[600px]"
         onClick={e => e.stopPropagation()}
@@ -65,7 +79,7 @@ export function FriendsPanel({ onClose, onViewFriend, onSyncFriend }: FriendsPan
             <Users size={20} className="text-indigo-400" />
             Amigos
           </h2>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-white rounded-full hover:bg-slate-700 transition-colors">
+          <button onClick={onClose} aria-label="Cerrar panel de amigos" className="p-1.5 text-slate-400 hover:text-white rounded-full hover:bg-slate-700 transition-colors">
             <CloseIcon size={20} />
           </button>
         </div>
@@ -107,10 +121,10 @@ export function FriendsPanel({ onClose, onViewFriend, onSyncFriend }: FriendsPan
                 </div>
               ) : (
                 friends.map(friend => (
-                  <div key={friend.uid} className="flex flex-col gap-2 p-3 bg-slate-800/40 border border-slate-800 rounded-xl">
+                  <div key={friend.uid} className="virtual-list-item flex flex-col gap-2 p-3 bg-slate-800/40 border border-slate-800 rounded-xl">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <img src={friend.photoURL || `https://ui-avatars.com/api/?name=${friend.displayName}`} alt={friend.displayName} className="w-10 h-10 rounded-full border border-slate-700" />
+                        <img src={friend.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(friend.displayName || 'U')}`} alt={friend.displayName} width={40} height={40} loading="lazy" className="w-10 h-10 rounded-full border border-slate-700" />
                         <div className="flex flex-col">
                           <span className="font-semibold text-slate-200 text-sm">{friend.displayName}</span>
                           <span className="text-xs text-slate-400">{friend.email}</span>

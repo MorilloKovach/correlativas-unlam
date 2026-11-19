@@ -1,10 +1,11 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Upload, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { parseAcademicRecord } from '../lib/pdfParser';
 import type { ImportedSubject } from '../lib/pdfParser';
+import type { Materia } from '../data/types';
 
 interface PdfUploaderProps {
-  planEstudios: any[];
+  planEstudios: Materia[];
   onImport: (subjects: ImportedSubject[]) => void;
 }
 
@@ -13,6 +14,18 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportedSubject[] | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (result === null && !error) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setResult(null);
+        setError(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [result, error]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -32,7 +45,9 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
       setResult(approvedIds);
     } catch (err) {
       console.error(err);
-      setError('Ocurrió un error al procesar el PDF. Asegurate de que sea un historial académico válido de UNLaM.');
+      setError(
+        'Ocurrió un error al procesar el PDF. Asegurate de que sea un historial académico válido de UNLaM.'
+      );
     } finally {
       setIsProcessing(false);
       if (fileInputRef.current) {
@@ -50,16 +65,17 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
 
   return (
     <>
-      <button 
+      <button
         onClick={() => fileInputRef.current?.click()}
-        className="flex-1 flex items-center justify-center gap-2 text-xs font-semibold py-2 px-3 rounded-md transition-all bg-slate-700/50 text-slate-300 hover:bg-slate-700 hover:text-slate-200 border border-slate-600/50"
+        disabled={isProcessing}
+        className="flex-1 flex items-center justify-center gap-2 text-xs font-semibold py-2 px-3 rounded-md transition-colors bg-slate-700/50 text-slate-300 hover:bg-slate-700 hover:text-slate-200 border border-slate-600/50 disabled:opacity-60"
         title="Importar Historial Académico (PDF)"
       >
         {isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-        Importar PDF
+        {isProcessing ? 'Procesando PDF...' : 'Importar PDF'}
       </button>
 
-      <input 
+      <input
         type="file"
         ref={fileInputRef}
         accept="application/pdf"
@@ -69,31 +85,41 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
 
       {/* Modal de Resultados */}
       {result !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setResult(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Resultado de importación de PDF"
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="p-6 flex flex-col items-center text-center gap-4">
               <div className="w-16 h-16 rounded-full bg-emerald-500/20 flex items-center justify-center">
                 <CheckCircle2 size={32} className="text-emerald-400" />
               </div>
-              
-              <h2 className="text-xl font-bold text-slate-100">
-                ¡Análisis Completado!
-              </h2>
-              
+
+              <h2 className="text-xl font-bold text-slate-100">¡Análisis Completado!</h2>
+
               {result.length > 0 ? (
                 <>
                   <p className="text-slate-300">
-                    Encontramos <strong className="text-emerald-400 text-lg">{result.length}</strong> materias aprobadas en tu historial académico.
+                    Encontramos <strong className="text-emerald-400 text-lg">{result.length}</strong>{' '}
+                    materias aprobadas en tu historial académico.
                   </p>
-                  <div className="text-xs text-slate-400 mt-2 bg-slate-800/50 p-3 rounded-lg border border-slate-700 w-full max-h-48 overflow-y-auto">
-                    {result.map(subj => {
-                      const mat = planEstudios.find(m => m.id === subj.id);
+                  <div className="text-xs text-slate-400 mt-2 bg-slate-800/50 p-3 rounded-lg border border-slate-700 w-full max-h-48 overflow-y-auto space-y-1">
+                    {result.map((subj) => {
+                      const mat = planEstudios.find((m) => m.id === subj.id);
                       if (!mat) return null;
                       return (
-                        <div key={subj.id} className="truncate flex justify-between">
-                          <span>{mat.label}</span>
-                          {subj.finalGrade && (
-                            <span className="text-emerald-400 font-bold ml-2">{subj.finalGrade}</span>
+                        <div key={subj.id} className="truncate flex justify-between gap-2">
+                          <span className="truncate">{mat.label}</span>
+                          {subj.finalGrade !== undefined && (
+                            <span className="text-emerald-400 font-bold shrink-0">
+                              {subj.finalGrade}
+                            </span>
                           )}
                         </div>
                       );
@@ -129,11 +155,20 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
           </div>
         </div>
       )}
-      
+
       {/* Modal de Error */}
       {error && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-sm p-6 flex flex-col items-center text-center gap-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setError(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Error al leer PDF"
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-sm p-6 flex flex-col items-center text-center gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <AlertTriangle className="text-red-400" size={32} />
             <h2 className="text-lg font-bold text-slate-100">Error al leer PDF</h2>
             <p className="text-sm text-slate-300">{error}</p>
