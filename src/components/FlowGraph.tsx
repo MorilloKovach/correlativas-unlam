@@ -27,6 +27,9 @@ import {
   X,
   RotateCcw,
   Loader2,
+  Users,
+  CalendarPlus,
+  Check,
 } from 'lucide-react';
 
 import { SubjectNode, type SubjectNodeData } from './SubjectNode';
@@ -130,10 +133,16 @@ const STATUS_DOT_COLOR: Record<SubjectStatus, string> = {
 interface FlowGraphProps {
   viewingFriendId?: string | null;
   syncingFriendId?: string | null;
+  syncingFriendName?: string | null;
   guestCareerId?: string | null;
 }
 
-export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: FlowGraphProps) {
+export function FlowGraph({
+  viewingFriendId,
+  syncingFriendId,
+  syncingFriendName,
+  guestCareerId,
+}: FlowGraphProps) {
   const {
     mode,
     setMode,
@@ -155,10 +164,12 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
     difficulty,
     intermediateTitle,
     planEstudios,
+    planLoading,
     careerId,
     carrera,
-    syncFriendPlannedIds,
+    syncInfo,
     plannedIds,
+    togglePlanSubject,
     canApprove,
     importApprovedSubjects,
   } = useCorrelativas(viewingFriendId, guestCareerId, syncingFriendId);
@@ -171,6 +182,16 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isExporting, setIsExporting] = useState(false);
+  const [filterSyncOnly, setFilterSyncOnly] = useState(false);
+
+  // Abrir panel automáticamente al sincronizar con un amigo y limpiar filtro al salir
+  useEffect(() => {
+    if (syncingFriendId) {
+      setIsSidebarOpen(true);
+    } else {
+      setFilterSyncOnly(false);
+    }
+  }, [syncingFriendId]);
 
   const rfInstanceRef = useRef<ReactFlowInstance<Node<SubjectNodeData>, Edge> | null>(null);
   const lastCareerIdRef = useRef<string | null>(null);
@@ -281,6 +302,8 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
 
   // Actualizar nodos y aristas cuando cambia el plan, progreso, planificadas o amigo sincronizado
   useEffect(() => {
+    if (planEstudios.length === 0) return;
+
     const careerChanged = lastCareerIdRef.current !== careerId;
     if (careerChanged) {
       lastCareerIdRef.current = careerId;
@@ -296,15 +319,23 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
       }
     }
 
+    const resolveSyncStatus = (id: string): 'match' | 'shared' | 'friend_planned' | undefined => {
+      if (!syncingFriendId || syncInfo.loading || syncInfo.differentCareer) return undefined;
+      if (syncInfo.sharedIds.has(id)) {
+        return plannedIds.has(id) && syncInfo.friendPlannedIds.has(id) ? 'match' : 'shared';
+      }
+      if (syncInfo.friendPlannedIds.has(id)) {
+        return 'friend_planned';
+      }
+      return undefined;
+    };
+
     setNodes((currentNodes) => {
       if (currentNodes.length === 0 || careerChanged) {
         const defaultPositions = computeAutoLayout(planEstudios);
         return planEstudios.map((materia) => {
           const position = savedPositions[materia.id] || defaultPositions[materia.id] || { x: 0, y: 0 };
-          let syncStatus: 'match' | 'friend_planned' | undefined;
-          if (syncingFriendId && syncFriendPlannedIds.has(materia.id)) {
-            syncStatus = plannedIds.has(materia.id) ? 'match' : 'friend_planned';
-          }
+          const syncStatus = resolveSyncStatus(materia.id);
 
           return {
             id: materia.id,
@@ -338,11 +369,7 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
         const nextAttempts = subjectProgress[materia.id]?.attempts || 0;
         const nextFinalGrade = subjectProgress[materia.id]?.finalGrade;
         const nextCanApprove = canApproveMap[materia.id] ?? false;
-
-        let nextSyncStatus: 'match' | 'friend_planned' | undefined;
-        if (syncingFriendId && syncFriendPlannedIds.has(materia.id)) {
-          nextSyncStatus = plannedIds.has(materia.id) ? 'match' : 'friend_planned';
-        }
+        const nextSyncStatus = resolveSyncStatus(materia.id);
 
         const prev = node.data;
         if (
@@ -440,7 +467,7 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
     subjectProgress,
     plannedIds,
     syncingFriendId,
-    syncFriendPlannedIds,
+    syncInfo,
     incrementAttempt,
     planEstudios,
     careerId,
@@ -448,8 +475,12 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
     setEdges,
   ]);
 
-  // Efecto de hover y foco en O(N) usando className (sin clonar data ni style -> SubjectNode memoizado no re-renderiza)
+  // Efecto de hover, foco y filtro de sincronización en O(N) usando className (sin clonar data ni style -> SubjectNode memoizado no re-renderiza)
   useEffect(() => {
+    const useSyncFilter = Boolean(
+      syncingFriendId && filterSyncOnly && !syncInfo.loading && !hoveredNode
+    );
+
     let highlightedSet: Set<string> | null = null;
     if (hoveredNode) {
       highlightedSet = new Set<string>([hoveredNode]);
@@ -461,6 +492,8 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
       if (dependents) {
         for (const depId of dependents) highlightedSet.add(depId);
       }
+    } else if (useSyncFilter) {
+      highlightedSet = syncInfo.sharedIds;
     }
 
     setNodes((nds) => {
@@ -485,8 +518,11 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
     setEdges((eds) => {
       let changed = false;
       const next = eds.map((edge) => {
-        const isDimmed =
-          hoveredNode !== null && edge.source !== hoveredNode && edge.target !== hoveredNode;
+        const isDimmed = hoveredNode
+          ? edge.source !== hoveredNode && edge.target !== hoveredNode
+          : useSyncFilter &&
+            !syncInfo.sharedIds.has(edge.source) &&
+            !syncInfo.sharedIds.has(edge.target);
         const nextClass = isDimmed ? 'rf-edge-dimmed' : '';
         if ((edge.className || '') === nextClass) return edge;
         changed = true;
@@ -494,24 +530,74 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
       });
       return changed ? next : eds;
     });
-  }, [hoveredNode, focusedNodeId, materiaById, dependentsMap, setNodes, setEdges]);
+  }, [
+    hoveredNode,
+    focusedNodeId,
+    syncingFriendId,
+    filterSyncOnly,
+    syncInfo.loading,
+    syncInfo.sharedIds,
+    materiaById,
+    dependentsMap,
+    setNodes,
+    setEdges,
+  ]);
 
-  // Import dinámico de html-to-image y downloadjs (solo al hacer click)
+  // Import dinámico de html-to-image (solo al hacer click)
   const handleDownloadImage = useCallback(async () => {
     const element = document.querySelector('.react-flow') as HTMLElement | null;
     if (!element || isExporting) return;
 
     setIsExporting(true);
     try {
-      const [{ toPng }, { default: download }] = await Promise.all([
-        import('html-to-image'),
-        import('downloadjs'),
-      ]);
+      const { toBlob } = await import('html-to-image');
       const isLight = document.documentElement.classList.contains('light');
-      const dataUrl = await toPng(element, {
+      const isIOS =
+        /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const options = {
         backgroundColor: isLight ? '#f1f5f9' : '#020617',
-      });
-      download(dataUrl, `correlativas-${careerId}.png`);
+        pixelRatio: isIOS ? 1.5 : Math.min(window.devicePixelRatio || 1, 2),
+      };
+
+      // En WebKit/Safari la primera captura suele salir en blanco: hacer warm-up
+      if (isIOS) {
+        await toBlob(element, options).catch(() => null);
+      }
+
+      const blob = await toBlob(element, options);
+      if (!blob) {
+        throw new Error('No se pudo generar la imagen.');
+      }
+
+      const filename = `correlativas-${careerId}.png`;
+
+      if (
+        isIOS &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function'
+      ) {
+        const file = new File([blob], filename, { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: 'Correlativas UNLaM' });
+            return;
+          } catch (shareErr) {
+            if ((shareErr as { name?: string })?.name === 'AbortError') {
+              return;
+            }
+          }
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (err) {
       console.error('Error descargando imagen:', err);
     } finally {
@@ -574,7 +660,7 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar materia o código..."
               aria-label="Buscar materia o código"
-              className="w-full bg-slate-800/80 border border-slate-700/70 rounded-lg pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full bg-slate-800/80 border border-slate-700/70 rounded-lg pl-8 pr-7 py-1.5 text-base sm:text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
             />
             {searchQuery && (
               <button
@@ -608,6 +694,123 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
               </div>
             )}
           </div>
+
+          {syncingFriendId && (
+            <div className="flex flex-col gap-2.5 p-3 bg-cyan-950/35 rounded-xl border border-cyan-500/40 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Users size={15} className="text-cyan-400 shrink-0" />
+                  <span className="text-xs font-bold text-cyan-200 truncate">
+                    Cursar juntos con {syncingFriendName || 'tu amigo'}
+                  </span>
+                </div>
+                {!syncInfo.loading && !syncInfo.differentCareer && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shrink-0">
+                    {syncInfo.sharedSubjects.length}
+                  </span>
+                )}
+              </div>
+
+              {syncInfo.loading ? (
+                <div className="flex items-center gap-2 text-xs text-slate-300 py-1">
+                  <Loader2 size={14} className="animate-spin text-cyan-400" />
+                  <span>Calculando materias en común...</span>
+                </div>
+              ) : syncInfo.differentCareer ? (
+                <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 leading-snug">
+                  <p className="font-semibold">No pueden cursar materias juntos</p>
+                  <p className="text-[11px] text-amber-200/80 mt-0.5">
+                    {syncingFriendName || 'Tu amigo'} cursa{' '}
+                    <strong>{syncInfo.friendCareerName || 'otra carrera'}</strong> y vos{' '}
+                    <strong>{carrera?.name || 'esta carrera'}</strong>.
+                  </p>
+                </div>
+              ) : syncInfo.sharedSubjects.length === 0 ? (
+                <div className="text-xs text-slate-300 bg-slate-800/60 border border-slate-700/60 rounded-lg p-2.5 leading-snug">
+                  <p className="font-semibold text-slate-200">
+                    Ninguna materia para cursar juntos
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Por las correlativas y materias ya cursadas, hoy no tienen materias habilitadas
+                    en común para el próximo cuatrimestre.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setFilterSyncOnly((prev) => !prev)}
+                    className={cn(
+                      'w-full text-[11px] font-semibold py-1.5 px-2.5 rounded-lg border transition-colors',
+                      filterSyncOnly
+                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60'
+                        : 'bg-slate-800/60 text-slate-300 border-slate-700/60 hover:bg-slate-800'
+                    )}
+                  >
+                    {filterSyncOnly ? 'Mostrar todas las materias' : 'Solo ver en común en el mapa'}
+                  </button>
+
+                  <div className="max-h-52 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+                    {syncInfo.sharedSubjects.map(({ materia, bothPlanned, friendPlanned, myPlanned }) => (
+                      <div
+                        key={materia.id}
+                        className={cn(
+                          'flex items-center gap-2 rounded-lg p-2 border transition-colors',
+                          bothPlanned
+                            ? 'bg-amber-500/15 border-amber-400/50'
+                            : 'bg-slate-900/60 border-slate-700/60 hover:border-cyan-500/40'
+                        )}
+                      >
+                        <button
+                          onClick={() => {
+                            handleFocusSubject(materia.id);
+                            if (window.innerWidth < 640) {
+                              setIsSidebarOpen(false);
+                            }
+                          }}
+                          className="flex-1 min-w-0 text-left"
+                        >
+                          <div className="text-xs font-medium text-slate-100 truncate">
+                            {materia.label}
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="text-[10px] text-slate-400">
+                              {materia.anio}°A · {materia.cuatrimestre}C
+                            </span>
+                            {bothPlanned ? (
+                              <span className="text-[10px] font-semibold text-amber-300">
+                                Ambos la planificaron
+                              </span>
+                            ) : friendPlanned ? (
+                              <span className="text-[10px] font-semibold text-cyan-300">
+                                La planificó
+                              </span>
+                            ) : null}
+                          </div>
+                        </button>
+                        <button
+                          onClick={() => togglePlanSubject(materia.id)}
+                          title={myPlanned ? 'Quitar de mi plan' : 'Sumar a mi plan'}
+                          aria-label={
+                            myPlanned
+                              ? `Quitar ${materia.label} de mi plan`
+                              : `Sumar ${materia.label} a mi plan`
+                          }
+                          className={cn(
+                            'p-1.5 rounded-md border transition-colors shrink-0',
+                            myPlanned
+                              ? 'bg-amber-500/25 border-amber-400/50 text-amber-300'
+                              : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-cyan-300 hover:border-cyan-500/50'
+                          )}
+                        >
+                          {myPlanned ? <Check size={13} /> : <CalendarPlus size={13} />}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           <div className="flex bg-slate-800/80 p-1 rounded-lg shrink-0">
             <button
@@ -787,7 +990,13 @@ export function FlowGraph({ viewingFriendId, syncingFriendId, guestCareerId }: F
         </div>
       </header>
 
-      <div className="flex-1">
+      <div className="flex-1 relative">
+        {planLoading && planEstudios.length === 0 && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-slate-950/90 text-slate-400">
+            <Loader2 className="animate-spin text-blue-400" size={28} />
+            <span className="text-sm font-medium">Cargando plan de estudios...</span>
+          </div>
+        )}
         <ReactFlow
           nodes={nodes}
           edges={edges}

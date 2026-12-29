@@ -70,7 +70,7 @@ export function FriendsPanel({ onClose, onViewFriend, onSyncFriend }: FriendsPan
       aria-label="Panel de amigos"
     >
       <div 
-        className="w-[95%] max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[85vh] max-h-[600px]"
+        className="w-[95%] max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[85dvh] max-h-[600px]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -211,7 +211,7 @@ export function FriendsPanel({ onClose, onViewFriend, onSyncFriend }: FriendsPan
                     value={searchEmail}
                     onChange={e => setSearchEmail(e.target.value)}
                     placeholder="Ingresá un email o nombre..."
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-indigo-500 transition-colors"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-base sm:text-sm focus:outline-none focus:border-indigo-500 transition-colors"
                   />
                   <Search className="absolute left-3 top-3 text-slate-500" size={18} />
                 </div>

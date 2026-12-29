@@ -12,7 +12,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icons.svg'],
       workbox: {
-        globIgnores: ['**/pdf.worker*'],
+        globIgnores: ['**/pdf.worker*', '**/pdf-*.js'],
       },
       manifest: {
         name: 'Correlativas UNLaM',
@@ -44,12 +44,8 @@ export default defineConfig({
               test: /node_modules[\\/](react|react-dom|scheduler)/,
             },
             {
-              name: 'firebase-firestore',
-              test: /node_modules[\\/](@firebase[\\/]firestore|firebase[\\/]firestore)/,
-            },
-            {
               name: 'firebase-auth',
-              test: /node_modules[\\/](@firebase[\\/]auth|firebase[\\/]auth|@firebase[\\/]app|firebase[\\/]app)/,
+              test: /node_modules[\\/](@firebase[\\/](auth|app|component|util|logger)|firebase[\\/](auth|app))/,
             },
             {
               name: 'xyflow-vendor',

@@ -14,16 +14,70 @@ export interface ImportedSubject {
   finalGrade?: number;
 }
 
+export class PdfParseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PdfParseError';
+  }
+}
+
+function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
+  if (typeof file.arrayBuffer === 'function') {
+    return file.arrayBuffer();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('No se pudo leer el archivo como ArrayBuffer.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('Error al leer el archivo.'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function hasPdfHeader(bytes: Uint8Array): boolean {
+  const limit = Math.min(bytes.length - 5, 1024);
+  for (let i = 0; i <= limit; i++) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 && // F
+      bytes[i + 4] === 0x2d // -
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 let workerInitialized = false;
 
 export async function parseAcademicRecord(
   file: File,
   planEstudios: Materia[]
 ): Promise<ImportedSubject[]> {
-  // Importación dinámica: pdfjs-dist (~450KB) solo se descarga cuando el usuario sube un PDF
+  if (file.size === 0) {
+    throw new PdfParseError(
+      'El archivo está vacío o todavía no se descargó de iCloud/Drive. Guardalo en "En mi iPhone" y volvé a intentarlo.'
+    );
+  }
+
+  const arrayBuffer = await readFileAsArrayBuffer(file);
+  const bytes = new Uint8Array(arrayBuffer);
+
+  if (!hasPdfHeader(bytes)) {
+    throw new PdfParseError('Por favor subí un archivo PDF válido.');
+  }
+
+  // Importación dinámica del build legacy (incluye polyfills para iOS/Safari)
   const [pdfjsLib, workerModule] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
   ]);
 
   if (!workerInitialized) {
@@ -31,47 +85,50 @@ export async function parseAcademicRecord(
     workerInitialized = true;
   }
 
-  const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
-  const pdf = await loadingTask.promise;
-
+  const loadingTask = pdfjsLib.getDocument({ data: bytes });
   const extractedLines: string[] = [];
 
-  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-    const page = await pdf.getPage(pageNum);
-    const textContent = await page.getTextContent();
+  try {
+    const pdf = await loadingTask.promise;
 
-    // Agrupar items por coordenada Y para reconstruir filas respetando orden X (izq -> der)
-    const yGroups = new Map<number, Array<{ x: number; str: string }>>();
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const textContent = await page.getTextContent();
 
-    for (const item of textContent.items) {
-      if ('str' in item && 'transform' in item && item.str.trim().length > 0) {
-        const x = item.transform[4];
-        const y = Math.round(item.transform[5]);
+      // Agrupar items por coordenada Y para reconstruir filas respetando orden X (izq -> der)
+      const yGroups = new Map<number, Array<{ x: number; str: string }>>();
 
-        let foundY = y;
-        for (const existingY of yGroups.keys()) {
-          if (Math.abs(existingY - y) <= 3) {
-            foundY = existingY;
-            break;
+      for (const item of textContent.items) {
+        if ('str' in item && 'transform' in item && item.str.trim().length > 0) {
+          const x = item.transform[4];
+          const y = Math.round(item.transform[5]);
+
+          let foundY = y;
+          for (const existingY of yGroups.keys()) {
+            if (Math.abs(existingY - y) <= 3) {
+              foundY = existingY;
+              break;
+            }
+          }
+
+          const group = yGroups.get(foundY);
+          if (group) {
+            group.push({ x, str: item.str });
+          } else {
+            yGroups.set(foundY, [{ x, str: item.str }]);
           }
         }
+      }
 
-        const group = yGroups.get(foundY);
-        if (group) {
-          group.push({ x, str: item.str });
-        } else {
-          yGroups.set(foundY, [{ x, str: item.str }]);
-        }
+      const sortedYs = Array.from(yGroups.keys()).sort((a, b) => b - a);
+      for (const y of sortedYs) {
+        const rowItems = yGroups.get(y)!;
+        rowItems.sort((a, b) => a.x - b.x);
+        extractedLines.push(rowItems.map((i) => i.str).join(' '));
       }
     }
-
-    const sortedYs = Array.from(yGroups.keys()).sort((a, b) => b - a);
-    for (const y of sortedYs) {
-      const rowItems = yGroups.get(y)!;
-      rowItems.sort((a, b) => a.x - b.x);
-      extractedLines.push(rowItems.map((i) => i.str).join(' '));
-    }
+  } finally {
+    await loadingTask.destroy();
   }
 
   const approvedSubjects: ImportedSubject[] = [];

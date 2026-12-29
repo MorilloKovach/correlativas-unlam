@@ -10,6 +10,7 @@ import {
   Sun,
   Moon,
   RefreshCw,
+  X,
 } from 'lucide-react';
 import { getCarreraById } from './data/carreras';
 
@@ -33,7 +34,7 @@ function FullscreenLoader() {
 }
 
 function App() {
-  const { user, userProfile, loading, login, logout } = useAuth();
+  const { user, userProfile, loading, authError, clearAuthError, login, logout } = useAuth();
   const [isFriendsPanelOpen, setIsFriendsPanelOpen] = useState(false);
   const [viewingFriend, setViewingFriend] = useState<{ uid: string; name: string } | null>(null);
   const [syncingFriend, setSyncingFriend] = useState<{ uid: string; name: string } | null>(null);
@@ -124,6 +125,22 @@ function App() {
             </button>
           </div>
 
+          {authError && (
+            <div
+              role="alert"
+              className="max-w-md mx-auto flex items-start justify-between gap-3 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/40 text-red-200 text-xs sm:text-sm text-left"
+            >
+              <span>{authError}</span>
+              <button
+                onClick={clearAuthError}
+                aria-label="Cerrar error de inicio de sesión"
+                className="text-red-300 hover:text-white shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
           <p className="text-xs text-slate-500 pt-8">
             * El progreso como invitado no se guardará al cerrar la página.
           </p>
@@ -140,6 +157,7 @@ function App() {
             key={activeCareerId}
             viewingFriendId={viewingFriend?.uid}
             syncingFriendId={syncingFriend?.uid}
+            syncingFriendName={syncingFriend?.name}
             guestCareerId={guestCareerId}
           />
         </Suspense>

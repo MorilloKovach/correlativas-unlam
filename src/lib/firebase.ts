@@ -1,6 +1,5 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -14,8 +13,17 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
 export const googleProvider = new GoogleAuthProvider();
+
+let firestoreModulePromise: Promise<typeof import('firebase/firestore')> | null = null;
+let dbInstance: import('firebase/firestore').Firestore | null = null;
+
+export async function loadFirestore() {
+  firestoreModulePromise ??= import('firebase/firestore');
+  const mod = await firestoreModulePromise;
+  dbInstance ??= mod.getFirestore(app);
+  return { db: dbInstance, ...mod };
+}
 
 // Cargar Analytics de forma diferida y solo si el navegador lo soporta
 if (typeof window !== 'undefined' && firebaseConfig.measurementId) {

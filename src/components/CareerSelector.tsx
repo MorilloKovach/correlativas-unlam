@@ -83,7 +83,7 @@ export function CareerSelector({
       aria-label="Selector de carrera"
     >
       <div
-        className="w-full max-w-2xl bg-slate-900 border border-slate-700 shadow-2xl rounded-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        className="w-full max-w-2xl bg-slate-900 border border-slate-700 shadow-2xl rounded-2xl overflow-hidden flex flex-col max-h-[85dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -110,7 +110,7 @@ export function CareerSelector({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar carrera rápido (ej. Informática, Medicina, Contador)..."
               aria-label="Buscar carrera"
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-8 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-8 py-2 text-base sm:text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
             />
             {searchQuery && (
               <button
@@ -151,7 +151,7 @@ export function CareerSelector({
                     >
                       <div className="font-medium">{carrera.name}</div>
                       <div className="text-xs opacity-70 mt-1">
-                        {carrera.planEstudios.length} materias · {carrera.deptName}
+                        {carrera.subjectCount} materias · {carrera.deptName}
                       </div>
                     </button>
                   ))}
@@ -211,7 +211,7 @@ export function CareerSelector({
                       >
                         <div className="font-medium">{carrera.name}</div>
                         <div className="text-xs opacity-70 mt-1">
-                          {carrera.planEstudios.length} materias en el plan
+                          {carrera.subjectCount} materias en el plan
                         </div>
                       </button>
                     ))}

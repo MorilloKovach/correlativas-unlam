@@ -7,6 +7,19 @@ export interface Materia {
   dificultad?: string;
 }
 
+export interface CarreraMeta {
+  id: string;
+  name: string;
+  intermediateTitle?: string;
+  subjectCount: number;
+}
+
+export interface DepartamentoMeta {
+  id: string;
+  name: string;
+  carreras: CarreraMeta[];
+}
+
 export interface Carrera {
   id: string;
   name: string;

@@ -1,9 +1,6 @@
-import { useState, useEffect } from 'react';
-import { db } from '../lib/firebase';
+import { useState, useEffect, useRef } from 'react';
+import { loadFirestore } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
-import { 
-  collection, getDocs, doc, setDoc, deleteDoc, onSnapshot 
-} from 'firebase/firestore';
 
 export interface FriendProfile {
   uid: string;
@@ -20,11 +17,22 @@ export interface FriendRequest {
   status: 'pending';
 }
 
+const USERS_CACHE_TTL_MS = 60_000;
+
+function normalizeText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 export function useFriends() {
   const { user } = useAuth();
   const [friends, setFriends] = useState<FriendProfile[]>([]);
   const [requests, setRequests] = useState<FriendRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const usersCacheRef = useRef<{ data: FriendProfile[]; fetchedAt: number } | null>(null);
 
   // Escuchar amigos y solicitudes
   useEffect(() => {
@@ -35,62 +43,87 @@ export function useFriends() {
       return;
     }
 
-    // Listener de solicitudes
-    const requestsRef = collection(db, 'users', user.uid, 'requests');
-    const unsubRequests = onSnapshot(requestsRef, (snapshot) => {
-      const reqs: FriendRequest[] = [];
-      snapshot.forEach(d => {
-        reqs.push({ fromUid: d.id, ...d.data() } as FriendRequest);
-      });
-      setRequests(reqs);
-    });
+    let cancelled = false;
+    let unsubRequests: (() => void) | undefined;
+    let unsubFriends: (() => void) | undefined;
 
-    // Listener de amigos
-    const friendsRef = collection(db, 'users', user.uid, 'friends');
-    const unsubFriends = onSnapshot(friendsRef, (snapshot) => {
-      const frs: FriendProfile[] = [];
-      snapshot.forEach(d => {
-        frs.push({ uid: d.id, ...d.data() } as FriendProfile);
+    loadFirestore()
+      .then(({ db, collection, onSnapshot }) => {
+        if (cancelled) return;
+
+        // Listener de solicitudes
+        const requestsRef = collection(db, 'users', user.uid, 'requests');
+        unsubRequests = onSnapshot(requestsRef, (snapshot) => {
+          const reqs: FriendRequest[] = [];
+          snapshot.forEach((d) => {
+            reqs.push({ fromUid: d.id, ...d.data() } as FriendRequest);
+          });
+          setRequests(reqs);
+        });
+
+        // Listener de amigos
+        const friendsRef = collection(db, 'users', user.uid, 'friends');
+        unsubFriends = onSnapshot(friendsRef, (snapshot) => {
+          const frs: FriendProfile[] = [];
+          snapshot.forEach((d) => {
+            frs.push({ uid: d.id, ...d.data() } as FriendProfile);
+          });
+          setFriends(frs);
+          setLoading(false);
+        });
+      })
+      .catch((error) => {
+        console.error('Error initializing friends listeners:', error);
+        if (!cancelled) setLoading(false);
       });
-      setFriends(frs);
-      setLoading(false);
-    });
 
     return () => {
-      unsubRequests();
-      unsubFriends();
+      cancelled = true;
+      unsubRequests?.();
+      unsubFriends?.();
     };
   }, [user]);
 
   const searchUsers = async (queryStr: string): Promise<FriendProfile[]> => {
     try {
-      const qStrLower = queryStr.trim().toLowerCase();
-      if (!qStrLower) return [];
-      
-      const results: FriendProfile[] = [];
-      const seen = new Set<string>();
+      const qStrNorm = normalizeText(queryStr);
+      if (!qStrNorm) return [];
 
-      // Para soportar búsqueda por cualquier coincidencia parcial (nombre, apellido, partes del email)
-      // en Firestore sin servicios de terceros, traemos los usuarios y filtramos localmente.
-      // Como es una app pequeña/mediana, el costo de reads es bajo.
-      const usersSnap = await getDocs(collection(db, 'users'));
-      
-      usersSnap.forEach(doc => {
-        const data = doc.data();
-        const email = (data.email || '').toLowerCase();
-        const name = (data.displayName || '').toLowerCase();
-        
-        if (email.includes(qStrLower) || name.includes(qStrLower)) {
-          if (!seen.has(doc.id)) {
-            seen.add(doc.id);
-            results.push({ uid: doc.id, ...data } as FriendProfile);
-          }
+      const now = Date.now();
+      let allUsers: FriendProfile[];
+
+      if (usersCacheRef.current && now - usersCacheRef.current.fetchedAt < USERS_CACHE_TTL_MS) {
+        allUsers = usersCacheRef.current.data;
+      } else {
+        const { db, collection, getDocs } = await loadFirestore();
+        const usersSnap = await getDocs(collection(db, 'users'));
+        const fetched: FriendProfile[] = [];
+        usersSnap.forEach((d) => {
+          const data = d.data();
+          fetched.push({
+            uid: d.id,
+            email: data.email || '',
+            displayName: data.displayName || '',
+            photoURL: data.photoURL || '',
+          });
+        });
+        usersCacheRef.current = { data: fetched, fetchedAt: now };
+        allUsers = fetched;
+      }
+
+      const results: FriendProfile[] = [];
+      for (const u of allUsers) {
+        if (
+          normalizeText(u.email).includes(qStrNorm) ||
+          normalizeText(u.displayName).includes(qStrNorm)
+        ) {
+          results.push(u);
         }
-      });
+      }
 
       return results;
     } catch (error) {
-      console.error("Error buscando usuarios:", error);
+      console.error('Error buscando usuarios:', error);
       return [];
     }
   };
@@ -98,17 +131,17 @@ export function useFriends() {
   const sendFriendRequest = async (targetUid: string) => {
     if (!user) return false;
     try {
-      // Escribir en la subcolección de 'requests' del objetivo
+      const { db, doc, setDoc } = await loadFirestore();
       await setDoc(doc(db, 'users', targetUid, 'requests', user.uid), {
         email: user.email,
         displayName: user.displayName,
         photoURL: user.photoURL,
         status: 'pending',
-        timestamp: new Date().getTime()
+        timestamp: Date.now(),
       });
       return true;
     } catch (error) {
-      console.error("Error enviando solicitud:", error);
+      console.error('Error enviando solicitud:', error);
       return false;
     }
   };
@@ -116,43 +149,43 @@ export function useFriends() {
   const acceptRequest = async (req: FriendRequest) => {
     if (!user) return;
     try {
-      // 1. Agregar a mis amigos
+      const { db, doc, setDoc, deleteDoc } = await loadFirestore();
       await setDoc(doc(db, 'users', user.uid, 'friends', req.fromUid), {
         email: req.email,
         displayName: req.displayName,
-        photoURL: req.photoURL
+        photoURL: req.photoURL,
       });
-      
-      // 2. Agregame a los amigos del otro
+
       await setDoc(doc(db, 'users', req.fromUid, 'friends', user.uid), {
         email: user.email,
         displayName: user.displayName,
-        photoURL: user.photoURL
+        photoURL: user.photoURL,
       });
 
-      // 3. Borrar la solicitud
       await deleteDoc(doc(db, 'users', user.uid, 'requests', req.fromUid));
     } catch (error) {
-      console.error("Error aceptando solicitud:", error);
+      console.error('Error aceptando solicitud:', error);
     }
   };
 
   const rejectRequest = async (fromUid: string) => {
     if (!user) return;
     try {
+      const { db, doc, deleteDoc } = await loadFirestore();
       await deleteDoc(doc(db, 'users', user.uid, 'requests', fromUid));
     } catch (error) {
-      console.error("Error rechazando solicitud:", error);
+      console.error('Error rechazando solicitud:', error);
     }
   };
 
   const removeFriend = async (friendUid: string) => {
     if (!user) return;
     try {
+      const { db, doc, deleteDoc } = await loadFirestore();
       await deleteDoc(doc(db, 'users', user.uid, 'friends', friendUid));
       await deleteDoc(doc(db, 'users', friendUid, 'friends', user.uid));
     } catch (error) {
-      console.error("Error eliminando amigo:", error);
+      console.error('Error eliminando amigo:', error);
     }
   };
 
@@ -164,6 +197,6 @@ export function useFriends() {
     sendFriendRequest,
     acceptRequest,
     rejectRequest,
-    removeFriend
+    removeFriend,
   };
 }

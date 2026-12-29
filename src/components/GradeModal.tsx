@@ -205,6 +205,7 @@ export function GradeModal({
               <label className="text-xs font-semibold text-slate-400 uppercase">Parcial 1</label>
               <input
                 type="number"
+                inputMode="decimal"
                 min="1"
                 max="10"
                 value={p1}
@@ -217,6 +218,7 @@ export function GradeModal({
               <label className="text-xs font-semibold text-slate-400 uppercase">Parcial 2</label>
               <input
                 type="number"
+                inputMode="decimal"
                 min="1"
                 max="10"
                 value={p2}
@@ -342,6 +344,7 @@ export function GradeModal({
                 <>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="1"
                     max="10"
                     value={finalGrade}

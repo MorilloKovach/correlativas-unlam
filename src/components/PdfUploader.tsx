@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Upload, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { parseAcademicRecord } from '../lib/pdfParser';
+import { parseAcademicRecord, PdfParseError } from '../lib/pdfParser';
 import type { ImportedSubject } from '../lib/pdfParser';
 import type { Materia } from '../data/types';
 
@@ -31,8 +31,16 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== 'application/pdf') {
+    const fileType = (file.type || '').toLowerCase();
+    const hasPdfMime = fileType === 'application/pdf' || fileType === 'application/x-pdf';
+    const hasPdfExt = file.name.toLowerCase().endsWith('.pdf');
+    const hasUnknownMime = fileType === '' || fileType === 'application/octet-stream';
+
+    if (!hasPdfMime && !hasPdfExt && !hasUnknownMime) {
       setError('Por favor subí un archivo PDF válido.');
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
       return;
     }
 
@@ -45,9 +53,13 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
       setResult(approvedIds);
     } catch (err) {
       console.error(err);
-      setError(
-        'Ocurrió un error al procesar el PDF. Asegurate de que sea un historial académico válido de UNLaM.'
-      );
+      if (err instanceof PdfParseError) {
+        setError(err.message);
+      } else {
+        setError(
+          'Ocurrió un error al procesar el PDF. Asegurate de que sea un historial académico válido de UNLaM.'
+        );
+      }
     } finally {
       setIsProcessing(false);
       if (fileInputRef.current) {
@@ -65,23 +77,23 @@ export function PdfUploader({ planEstudios, onImport }: PdfUploaderProps) {
 
   return (
     <>
-      <button
-        onClick={() => fileInputRef.current?.click()}
-        disabled={isProcessing}
-        className="flex-1 flex items-center justify-center gap-2 text-xs font-semibold py-2 px-3 rounded-md transition-colors bg-slate-700/50 text-slate-300 hover:bg-slate-700 hover:text-slate-200 border border-slate-600/50 disabled:opacity-60"
+      <label
+        className={`flex-1 flex items-center justify-center gap-2 text-xs font-semibold py-2 px-3 rounded-md transition-colors bg-slate-700/50 text-slate-300 hover:bg-slate-700 hover:text-slate-200 border border-slate-600/50 cursor-pointer focus-within:ring-2 focus-within:ring-blue-500 ${
+          isProcessing ? 'opacity-60 pointer-events-none' : ''
+        }`}
         title="Importar Historial Académico (PDF)"
       >
         {isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
         {isProcessing ? 'Procesando PDF...' : 'Importar PDF'}
-      </button>
-
-      <input
-        type="file"
-        ref={fileInputRef}
-        accept="application/pdf"
-        className="hidden"
-        onChange={handleFileChange}
-      />
+        <input
+          type="file"
+          ref={fileInputRef}
+          accept="application/pdf,.pdf"
+          disabled={isProcessing}
+          className="sr-only"
+          onChange={handleFileChange}
+        />
+      </label>
 
       {/* Modal de Resultados */}
       {result !== null && (

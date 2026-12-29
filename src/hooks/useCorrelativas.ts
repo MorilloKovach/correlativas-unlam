@@ -1,9 +1,8 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import { getCarreraById } from '../data/carreras';
+import { getCarreraById, getCachedCarreraPlan, loadCarreraPlan } from '../data/carreras';
 import type { Materia } from '../data/types';
 import { useAuth } from '../contexts/AuthContext';
-import { db } from '../lib/firebase';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { loadFirestore } from '../lib/firebase';
 
 export type SubjectStatus = 'approved' | 'cursada' | 'recursada' | 'available' | 'locked' | 'planned';
 export type AppMode = 'approve' | 'plan';
@@ -15,6 +14,47 @@ export interface SubjectState {
   p2?: number;
   finalGrade?: number;
   isPromediable?: boolean;
+}
+
+export interface SyncFriendSubject {
+  materia: Materia;
+  bothPlanned: boolean;
+  friendPlanned: boolean;
+  myPlanned: boolean;
+}
+
+export interface SyncFriendInfo {
+  loading: boolean;
+  friendCareerId: string | null;
+  friendCareerName: string | null;
+  differentCareer: boolean;
+  sharedSubjects: SyncFriendSubject[];
+  sharedIds: Set<string>;
+  friendPlannedIds: Set<string>;
+}
+
+function extractCareerProgress(
+  data: Record<string, unknown>,
+  careerId: string
+): { progress: Record<string, SubjectState>; hasExplicitProgress: boolean } {
+  const progressKey = `subjectProgress_${careerId}`;
+  const rawProgress = data[progressKey];
+  if (rawProgress && typeof rawProgress === 'object') {
+    return { progress: rawProgress as Record<string, SubjectState>, hasExplicitProgress: true };
+  }
+  if (careerId === 'informatica' && data.subjectProgress && typeof data.subjectProgress === 'object') {
+    return { progress: data.subjectProgress as Record<string, SubjectState>, hasExplicitProgress: true };
+  }
+  if (careerId === 'informatica' && Array.isArray(data.approvedIds)) {
+    const migrated: Record<string, SubjectState> = {};
+    for (const id of data.approvedIds) {
+      if (typeof id === 'string') {
+        migrated[id] = { status: 'approved', attempts: 0 };
+      }
+    }
+    return { progress: migrated, hasExplicitProgress: true };
+  }
+  return { progress: {}, hasExplicitProgress: false };
 }
 
 const DIFFICULTY_SCORE_MAP: Record<string, number> = {
@@ -60,6 +100,10 @@ export function useCorrelativas(
   const [subjectProgress, setSubjectProgress] = useState<Record<string, SubjectState>>({});
   const [plannedIds, setPlannedIds] = useState<Set<string>>(new Set());
   const [syncFriendPlannedIds, setSyncFriendPlannedIds] = useState<Set<string>>(new Set());
+  const [syncFriendProgress, setSyncFriendProgress] = useState<Record<string, SubjectState>>({});
+  const [syncFriendCareerId, setSyncFriendCareerId] = useState<string | null>(null);
+  const [syncFriendHasExplicitProgress, setSyncFriendHasExplicitProgress] = useState(false);
+  const [syncLoading, setSyncLoading] = useState(false);
   const [dbLoaded, setDbLoaded] = useState(false);
 
   const initialCareerId = guestCareerId || userProfile?.careerId || 'informatica';
@@ -67,9 +111,43 @@ export function useCorrelativas(
 
   const carrera = useMemo(() => getCarreraById(targetCareerId), [targetCareerId]);
 
-  const planEstudios = useMemo<Materia[]>(() => {
-    return carrera?.planEstudios || [];
-  }, [carrera]);
+  const [planEstudios, setPlanEstudios] = useState<Materia[]>(
+    () => getCachedCarreraPlan(initialCareerId) ?? []
+  );
+  const [planLoading, setPlanLoading] = useState<boolean>(
+    () => !getCachedCarreraPlan(initialCareerId)
+  );
+
+  // Cargar el plan de estudios de la carrera seleccionada bajo demanda
+  useEffect(() => {
+    const cached = getCachedCarreraPlan(targetCareerId);
+    if (cached) {
+      setPlanEstudios(cached);
+      setPlanLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPlanLoading(true);
+    loadCarreraPlan(targetCareerId)
+      .then((plan) => {
+        if (!cancelled) {
+          setPlanEstudios(plan);
+          setPlanLoading(false);
+        }
+      })
+      .catch((error) => {
+        console.error('Error loading career plan:', error);
+        if (!cancelled) {
+          setPlanEstudios([]);
+          setPlanLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetCareerId]);
 
   // Índices O(1) para evitar .find() dentro de bucles y recursiones
   const materiaById = useMemo(() => {
@@ -131,32 +209,20 @@ export function useCorrelativas(
       let cancelled = false;
       const loadUserData = async () => {
         try {
+          const { db, doc, getDoc } = await loadFirestore();
           const userDoc = await getDoc(doc(db, 'users', targetUid));
           if (cancelled) return;
           if (userDoc.exists()) {
-            const data = userDoc.data();
-            const loadedCareerId = data.careerId || 'informatica';
+            const data = userDoc.data() as Record<string, unknown>;
+            const loadedCareerId = (data.careerId as string | undefined) || 'informatica';
             setTargetCareerId(loadedCareerId);
 
-            const progressKey = `subjectProgress_${loadedCareerId}`;
             const plannedKey = `plannedIds_${loadedCareerId}`;
-
-            if (data[progressKey]) {
-              setSubjectProgress(data[progressKey]);
-            } else if (loadedCareerId === 'informatica' && data.subjectProgress) {
-              setSubjectProgress(data.subjectProgress);
-            } else if (loadedCareerId === 'informatica' && Array.isArray(data.approvedIds)) {
-              const migrated: Record<string, SubjectState> = {};
-              data.approvedIds.forEach((id: string) => {
-                migrated[id] = { status: 'approved', attempts: 0 };
-              });
-              setSubjectProgress(migrated);
-            } else {
-              setSubjectProgress({});
-            }
+            const { progress } = extractCareerProgress(data, loadedCareerId);
+            setSubjectProgress(progress);
 
             if (Array.isArray(data[plannedKey])) {
-              setPlannedIds(new Set(data[plannedKey]));
+              setPlannedIds(new Set(data[plannedKey] as string[]));
             } else {
               setPlannedIds(new Set());
             }
@@ -188,25 +254,37 @@ export function useCorrelativas(
     }
   }, [userProfile?.careerId, viewingFriendId]);
 
-  // Cargar plan del amigo sincronizado si existe
+  // Cargar progreso y plan del amigo sincronizado si existe
   useEffect(() => {
     if (syncingFriendId && targetCareerId) {
       let cancelled = false;
+      setSyncLoading(true);
       const loadSyncFriend = async () => {
         try {
+          const { db, doc, getDoc } = await loadFirestore();
           const docRef = await getDoc(doc(db, 'users', syncingFriendId));
           if (cancelled) return;
           if (docRef.exists()) {
-            const data = docRef.data();
+            const data = docRef.data() as Record<string, unknown>;
+            const friendCareerId = (data.careerId as string | undefined) ?? null;
+            const { progress, hasExplicitProgress } = extractCareerProgress(data, targetCareerId);
             const plannedKey = `plannedIds_${targetCareerId}`;
-            if (Array.isArray(data[plannedKey])) {
-              setSyncFriendPlannedIds(new Set(data[plannedKey]));
-            } else {
-              setSyncFriendPlannedIds(new Set());
-            }
+            setSyncFriendCareerId(friendCareerId);
+            setSyncFriendProgress(progress);
+            setSyncFriendHasExplicitProgress(hasExplicitProgress);
+            setSyncFriendPlannedIds(
+              Array.isArray(data[plannedKey]) ? new Set(data[plannedKey] as string[]) : new Set()
+            );
+          } else {
+            setSyncFriendCareerId(null);
+            setSyncFriendProgress({});
+            setSyncFriendHasExplicitProgress(false);
+            setSyncFriendPlannedIds(new Set());
           }
         } catch (error) {
           console.error('Error loading sync friend data:', error);
+        } finally {
+          if (!cancelled) setSyncLoading(false);
         }
       };
       loadSyncFriend();
@@ -214,7 +292,11 @@ export function useCorrelativas(
         cancelled = true;
       };
     } else {
+      setSyncFriendCareerId(null);
+      setSyncFriendProgress({});
+      setSyncFriendHasExplicitProgress(false);
       setSyncFriendPlannedIds(new Set());
+      setSyncLoading(false);
     }
   }, [syncingFriendId, targetCareerId]);
 
@@ -223,6 +305,7 @@ export function useCorrelativas(
     if (user && dbLoaded && !viewingFriendId) {
       const saveUserData = async () => {
         try {
+          const { db, doc, setDoc } = await loadFirestore();
           const progressKey = `subjectProgress_${targetCareerId}`;
           const plannedKey = `plannedIds_${targetCareerId}`;
           await setDoc(
@@ -581,6 +664,113 @@ export function useCorrelativas(
     };
   }, [carrera, planEstudios, subjectProgress]);
 
+  const togglePlanSubject = useCallback(
+    (id: string) => {
+      if (viewingFriendId) return;
+      setPlannedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) {
+          next.delete(id);
+          return next;
+        }
+        const status = statusMap[id];
+        if (status === 'available' || status === 'recursada' || status === 'planned') {
+          next.add(id);
+          return next;
+        }
+        return prev;
+      });
+    },
+    [viewingFriendId, statusMap]
+  );
+
+  const canTakeNextSemester = useCallback(
+    (subjectId: string, progressMap: Record<string, SubjectState>): boolean => {
+      const prog = progressMap[subjectId];
+      if (prog) {
+        if (prog.status === 'approved') return false;
+        if (prog.status === 'recursada') return true;
+        if (prog.status === 'cursada') return prog.attempts >= 3;
+      }
+      return checkPrereqsForCourse(subjectId, progressMap);
+    },
+    [checkPrereqsForCourse]
+  );
+
+  const syncInfo = useMemo<SyncFriendInfo>(() => {
+    const differentCareer = Boolean(
+      syncFriendCareerId && syncFriendCareerId !== targetCareerId && !syncFriendHasExplicitProgress
+    );
+    const friendCareerName = syncFriendCareerId
+      ? (getCarreraById(syncFriendCareerId)?.name ?? null)
+      : null;
+
+    if (!syncingFriendId || syncLoading || differentCareer || planEstudios.length === 0) {
+      return {
+        loading: syncLoading,
+        friendCareerId: syncFriendCareerId,
+        friendCareerName,
+        differentCareer,
+        sharedSubjects: [],
+        sharedIds: new Set<string>(),
+        friendPlannedIds: syncFriendPlannedIds,
+      };
+    }
+
+    const sharedSubjects: SyncFriendSubject[] = [];
+    for (const materia of planEstudios) {
+      if (
+        canTakeNextSemester(materia.id, subjectProgress) &&
+        canTakeNextSemester(materia.id, syncFriendProgress)
+      ) {
+        const myPlanned = plannedIds.has(materia.id);
+        const friendPlanned = syncFriendPlannedIds.has(materia.id);
+        sharedSubjects.push({
+          materia,
+          bothPlanned: myPlanned && friendPlanned,
+          friendPlanned,
+          myPlanned,
+        });
+      }
+    }
+
+    sharedSubjects.sort((a, b) => {
+      if (a.bothPlanned !== b.bothPlanned) return a.bothPlanned ? -1 : 1;
+      const aAnyPlanned = a.friendPlanned || a.myPlanned;
+      const bAnyPlanned = b.friendPlanned || b.myPlanned;
+      if (aAnyPlanned !== bAnyPlanned) return aAnyPlanned ? -1 : 1;
+      if (a.materia.anio !== b.materia.anio) return a.materia.anio - b.materia.anio;
+      if (a.materia.cuatrimestre !== b.materia.cuatrimestre) {
+        return a.materia.cuatrimestre - b.materia.cuatrimestre;
+      }
+      return a.materia.label.localeCompare(b.materia.label, 'es');
+    });
+
+    const sharedIds = new Set(sharedSubjects.map((s) => s.materia.id));
+
+    return {
+      loading: false,
+      friendCareerId: syncFriendCareerId,
+      friendCareerName,
+      differentCareer,
+      sharedSubjects,
+      sharedIds,
+      friendPlannedIds: syncFriendPlannedIds,
+    };
+  }, [
+    syncingFriendId,
+    syncLoading,
+    syncFriendCareerId,
+    syncFriendHasExplicitProgress,
+    syncFriendProgress,
+    syncFriendPlannedIds,
+    targetCareerId,
+    planEstudios,
+    subjectProgress,
+    plannedIds,
+    canTakeNextSemester,
+  ]);
+
   return {
     mode,
     setMode,
@@ -603,9 +793,12 @@ export function useCorrelativas(
     promedio,
     gradedCount,
     planEstudios,
+    planLoading,
     careerId: targetCareerId,
     carrera,
     syncFriendPlannedIds,
+    syncInfo,
+    togglePlanSubject,
     canApprove,
     intermediateTitle,
     importApprovedSubjects,

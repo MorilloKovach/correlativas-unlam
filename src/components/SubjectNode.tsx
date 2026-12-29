@@ -12,7 +12,7 @@ export interface SubjectNodeData {
   status: SubjectStatus;
   attempts: number;
   finalGrade?: number;
-  syncStatus?: 'match' | 'friend_planned';
+  syncStatus?: 'match' | 'shared' | 'friend_planned';
   canApprove: boolean;
   onIncrementAttempt: (id: string) => void;
   [key: string]: unknown;
@@ -62,13 +62,25 @@ function SubjectNodeComponent({ data }: SubjectNodeProps) {
   let syncClasses = '';
   if (syncStatus === 'match') {
     syncClasses = 'ring-4 ring-amber-400 ring-offset-2 ring-offset-slate-950 shadow-xl shadow-amber-400/40 z-10';
+  } else if (syncStatus === 'shared') {
+    syncClasses = 'ring-2 ring-cyan-400/90 ring-offset-1 ring-offset-slate-950 shadow-lg shadow-cyan-500/25 z-10';
   } else if (syncStatus === 'friend_planned') {
-    syncClasses = 'ring-2 ring-amber-500/60 border-amber-500/60 border-dashed shadow-md shadow-amber-500/20';
+    syncClasses = 'ring-2 ring-amber-500/50 border-amber-500/50 border-dashed';
   }
 
   return (
-    <div className={cn('relative', syncStatus === 'match' && 'z-10')}>
+    <div className={cn('relative', (syncStatus === 'match' || syncStatus === 'shared') && 'z-10')}>
       <div className={cn(BASE_CLASSES, STATUS_CLASSES[status], syncClasses)}>
+        {syncStatus === 'match' && (
+          <span className="absolute -top-2.5 right-3 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow-md">
+            Coinciden
+          </span>
+        )}
+        {syncStatus === 'shared' && (
+          <span className="absolute -top-2.5 right-3 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950 shadow-md">
+            Juntos
+          </span>
+        )}
         <Handle
           type="target"
           position={Position.Left}
